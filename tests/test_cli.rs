@@ -1,19 +1,61 @@
 use anyhow::Result;
 use assert_cmd::Command;
 use predicates::prelude::predicate;
+use std::net::SocketAddr;
+use std::sync::mpsc;
+
+mod common;
+
+struct SyncMockServer {
+    addr: SocketAddr,
+    shutdown_tx: Option<mpsc::Sender<()>>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl SyncMockServer {
+    fn start() -> Self {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (shutdown_tx, shutdown_rx) = mpsc::channel();
+
+        let handle = std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async move {
+                let server = common::run_mock_http_server().await.unwrap();
+                let _ = ready_tx.send(server.addr);
+                let _ = shutdown_rx.recv();
+                drop(server);
+            });
+        });
+
+        let addr = ready_rx.recv().unwrap();
+        Self {
+            addr,
+            shutdown_tx: Some(shutdown_tx),
+            handle: Some(handle),
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://{}{}", self.addr, path)
+    }
+}
+
+impl Drop for SyncMockServer {
+    fn drop(&mut self) {
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
 
 #[test]
 fn run_get() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
-    cmd.args([
-        "-n",
-        "5",
-        "-c",
-        "2",
-        "-X",
-        "GET",
-        "https://mockhttp.org/get",
-    ]);
+    cmd.args(["-n", "5", "-c", "2", "-X", "GET", &server.url("/get")]);
 
     cmd.assert()
         .success()
@@ -24,16 +66,9 @@ fn run_get() -> Result<()> {
 
 #[test]
 fn run_head() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
-    cmd.args([
-        "-n",
-        "5",
-        "-c",
-        "2",
-        "-X",
-        "HEAD",
-        "https://mockhttp.org/get",
-    ]);
+    cmd.args(["-n", "5", "-c", "2", "-X", "HEAD", &server.url("/get")]);
 
     cmd.assert()
         .success()
@@ -44,6 +79,7 @@ fn run_head() -> Result<()> {
 
 #[test]
 fn run_post() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -56,7 +92,7 @@ fn run_post() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
@@ -68,6 +104,7 @@ fn run_post() -> Result<()> {
 
 #[test]
 fn run_put() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -80,7 +117,7 @@ fn run_put() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/put",
+        &server.url("/put"),
     ]);
 
     cmd.assert()
@@ -92,6 +129,7 @@ fn run_put() -> Result<()> {
 
 #[test]
 fn run_patch() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -104,7 +142,7 @@ fn run_patch() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/patch",
+        &server.url("/patch"),
     ]);
 
     cmd.assert()
@@ -116,6 +154,7 @@ fn run_patch() -> Result<()> {
 
 #[test]
 fn run_delete() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -128,7 +167,7 @@ fn run_delete() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/delete",
+        &server.url("/delete"),
     ]);
 
     cmd.assert()
@@ -140,6 +179,7 @@ fn run_delete() -> Result<()> {
 
 #[test]
 fn run_data_file() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -152,7 +192,7 @@ fn run_data_file() -> Result<()> {
         "Content-Type: application/json",
         "-D",
         "tests/test_requests/test1.json",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
@@ -164,6 +204,7 @@ fn run_data_file() -> Result<()> {
 
 #[test]
 fn run_data_dir_sequential() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -178,7 +219,7 @@ fn run_data_dir_sequential() -> Result<()> {
         "tests/test_requests",
         "-O",
         "sequential",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
@@ -190,6 +231,7 @@ fn run_data_dir_sequential() -> Result<()> {
 
 #[test]
 fn run_data_dir_random() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -204,7 +246,7 @@ fn run_data_dir_random() -> Result<()> {
         "tests/test_requests",
         "-O",
         "random",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
@@ -216,6 +258,7 @@ fn run_data_dir_random() -> Result<()> {
 
 #[test]
 fn debug_get() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -225,30 +268,32 @@ fn debug_get() -> Result<()> {
         "2",
         "-X",
         "GET",
-        "https://mockhttp.org/get",
+        &server.url("/get"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_minimal_args() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
-    cmd.args(["--debug", "https://mockhttp.org/get"]);
+    cmd.args(["--debug", &server.url("/get")]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_head() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -258,18 +303,19 @@ fn debug_head() -> Result<()> {
         "2",
         "-X",
         "HEAD",
-        "https://mockhttp.org/get",
+        &server.url("/get"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_post() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -283,18 +329,19 @@ fn debug_post() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_put() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -308,18 +355,19 @@ fn debug_put() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/put",
+        &server.url("/put"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_patch() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -333,18 +381,19 @@ fn debug_patch() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/patch",
+        &server.url("/patch"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_delete() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -358,18 +407,19 @@ fn debug_delete() -> Result<()> {
         "Content-Type: application/json",
         "-d",
         "{\"message\":\"Hello, world!\"}",
-        "https://mockhttp.org/delete",
+        &server.url("/delete"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_data_file() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -383,18 +433,19 @@ fn debug_data_file() -> Result<()> {
         "Content-Type: application/json",
         "-D",
         "tests/test_requests/test1.json",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_data_dir_sequential() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -410,18 +461,19 @@ fn debug_data_dir_sequential() -> Result<()> {
         "tests/test_requests",
         "-O",
         "sequential",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn debug_data_dir_random() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "--debug",
@@ -437,22 +489,21 @@ fn debug_data_dir_random() -> Result<()> {
         "tests/test_requests",
         "-O",
         "random",
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert()
         .success()
-        .stdout(predicate::str::contains("HTTP/2.0 200 OK"));
+        .stdout(predicate::str::contains("HTTP/1.1 200 OK"));
 
     Ok(())
 }
 
 #[test]
 fn run_save_responses() -> Result<()> {
+    let server = SyncMockServer::start();
     let output_file = std::env::temp_dir().join("load-rs-cli1.jsonl");
-    if output_file.exists() {
-        std::fs::remove_file(&output_file).unwrap();
-    }
+    let _ = std::fs::remove_file(&output_file);
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -467,7 +518,7 @@ fn run_save_responses() -> Result<()> {
         "{\"message\":\"Hello, world!\"}",
         "-o",
         output_file.to_str().unwrap(),
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert().success();
@@ -476,16 +527,16 @@ fn run_save_responses() -> Result<()> {
     let content = std::fs::read_to_string(&output_file).unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = std::fs::remove_file(&output_file);
 
     Ok(())
 }
 
 #[test]
 fn run_data_dir_save_responses() -> Result<()> {
+    let server = SyncMockServer::start();
     let output_file = std::env::temp_dir().join("load-rs-cli2.jsonl");
-    if output_file.exists() {
-        std::fs::remove_file(&output_file).unwrap();
-    }
+    let _ = std::fs::remove_file(&output_file);
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -502,7 +553,7 @@ fn run_data_dir_save_responses() -> Result<()> {
         "sequential",
         "-o",
         output_file.to_str().unwrap(),
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert().success();
@@ -511,16 +562,16 @@ fn run_data_dir_save_responses() -> Result<()> {
     let content = std::fs::read_to_string(&output_file).unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = std::fs::remove_file(&output_file);
 
     Ok(())
 }
 
 #[test]
 fn run_manifest_save_responses() -> Result<()> {
+    let server = SyncMockServer::start();
     let output_file = std::env::temp_dir().join("load-rs-cli3.jsonl");
-    if output_file.exists() {
-        std::fs::remove_file(&output_file).unwrap();
-    }
+    let _ = std::fs::remove_file(&output_file);
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -535,7 +586,7 @@ fn run_manifest_save_responses() -> Result<()> {
         "sequential",
         "-o",
         output_file.to_str().unwrap(),
-        "https://mockhttp.org/post",
+        &server.url("/post"),
     ]);
 
     cmd.assert().success();
@@ -544,12 +595,14 @@ fn run_manifest_save_responses() -> Result<()> {
     let content = std::fs::read_to_string(&output_file).unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = std::fs::remove_file(&output_file);
 
     Ok(())
 }
 
 #[test]
 fn run_unit_seconds() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -560,7 +613,7 @@ fn run_unit_seconds() -> Result<()> {
         "GET",
         "-u",
         "seconds",
-        "https://mockhttp.org/get",
+        &server.url("/get"),
     ]);
 
     cmd.assert()
@@ -573,6 +626,7 @@ fn run_unit_seconds() -> Result<()> {
 
 #[test]
 fn run_json_output() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -582,7 +636,7 @@ fn run_json_output() -> Result<()> {
         "-X",
         "GET",
         "--json",
-        "https://mockhttp.org/get",
+        &server.url("/get"),
     ]);
 
     cmd.assert()
@@ -595,16 +649,9 @@ fn run_json_output() -> Result<()> {
 
 #[test]
 fn run_duration_based() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
-    cmd.args([
-        "-z",
-        "2s",
-        "-c",
-        "2",
-        "-X",
-        "GET",
-        "https://mockhttp.org/get",
-    ]);
+    cmd.args(["-z", "2s", "-c", "2", "-X", "GET", &server.url("/get")]);
 
     let now = std::time::Instant::now();
     cmd.assert().success();
@@ -618,6 +665,7 @@ fn run_duration_based() -> Result<()> {
 
 #[test]
 fn run_rate_limited() -> Result<()> {
+    let server = SyncMockServer::start();
     let mut cmd = Command::cargo_bin("load-rs")?;
     cmd.args([
         "-n",
@@ -628,7 +676,7 @@ fn run_rate_limited() -> Result<()> {
         "5",
         "-X",
         "GET",
-        "https://mockhttp.org/get",
+        &server.url("/get"),
     ]);
 
     let now = std::time::Instant::now();

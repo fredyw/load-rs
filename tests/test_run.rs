@@ -8,7 +8,8 @@ use common::*;
 
 #[tokio::test]
 async fn run_get() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/get"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -24,7 +25,8 @@ async fn run_get() {
 
 #[tokio::test]
 async fn run_head() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/get"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -40,7 +42,8 @@ async fn run_head() {
 
 #[tokio::test]
 async fn run_post() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -64,7 +67,8 @@ async fn run_post() {
 
 #[tokio::test]
 async fn run_put() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/put", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/put"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -88,7 +92,8 @@ async fn run_put() {
 
 #[tokio::test]
 async fn run_patch() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/patch", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/patch"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -112,7 +117,8 @@ async fn run_patch() {
 
 #[tokio::test]
 async fn run_delete() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/delete", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/delete"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -136,7 +142,8 @@ async fn run_delete() {
 
 #[tokio::test]
 async fn run_from_dir_sequential() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -161,7 +168,8 @@ async fn run_from_dir_sequential() {
 
 #[tokio::test]
 async fn run_from_data_file() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -185,7 +193,8 @@ async fn run_from_data_file() {
 
 #[tokio::test]
 async fn run_from_dir_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -210,7 +219,8 @@ async fn run_from_dir_random() {
 
 #[tokio::test]
 async fn run_from_dir_requests_less_than_files_sequential() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 3, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -241,7 +251,8 @@ async fn run_from_dir_requests_less_than_files_sequential() {
 
 #[tokio::test]
 async fn run_from_dir_requests_greater_than_files_sequential() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 7, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 7, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -272,7 +283,8 @@ async fn run_from_dir_requests_greater_than_files_sequential() {
 
 #[tokio::test]
 async fn run_from_dir_requests_less_than_files_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 3, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -303,7 +315,8 @@ async fn run_from_dir_requests_less_than_files_random() {
 
 #[tokio::test]
 async fn run_from_dir_requests_greater_than_files_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 7, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 7, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -334,7 +347,8 @@ async fn run_from_dir_requests_greater_than_files_random() {
 
 #[tokio::test]
 async fn run_from_manifest_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -356,7 +370,8 @@ async fn run_from_manifest_random() {
 
 #[tokio::test]
 async fn run_from_manifest_requests_less_than_files_sequential() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 3, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -384,7 +399,8 @@ async fn run_from_manifest_requests_less_than_files_sequential() {
 
 #[tokio::test]
 async fn run_from_manifest_requests_greater_than_files_sequential() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 7, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 7, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -412,7 +428,8 @@ async fn run_from_manifest_requests_greater_than_files_sequential() {
 
 #[tokio::test]
 async fn run_from_manifest_requests_less_than_files_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 3, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -440,7 +457,8 @@ async fn run_from_manifest_requests_less_than_files_random() {
 
 #[tokio::test]
 async fn run_from_manifest_requests_greater_than_files_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 7, 2)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 7, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -462,7 +480,8 @@ async fn run_from_manifest_requests_greater_than_files_random() {
 
 #[tokio::test]
 async fn run_with_timeout() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/delay/2", 1, 1)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/delay/2"), 1, 1)
         .stats(Stats::All)
         .timeout(1)
         .build()
@@ -532,7 +551,8 @@ async fn run_from_empty_dir_fails() {
 
 #[tokio::test]
 async fn run_from_manifest_with_overrides() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org", 3, 1)
+    let server = run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url(""), 3, 1)
         .stats(Stats::Success)
         .build()
         .await

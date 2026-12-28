@@ -7,7 +7,8 @@ mod common;
 
 #[tokio::test]
 async fn debug_get() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/get"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -20,7 +21,8 @@ async fn debug_get() {
 
 #[tokio::test]
 async fn debug_head() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/get"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -33,7 +35,8 @@ async fn debug_head() {
 
 #[tokio::test]
 async fn debug_post() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -55,7 +58,8 @@ async fn debug_post() {
 
 #[tokio::test]
 async fn debug_put() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/put", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/put"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -77,7 +81,8 @@ async fn debug_put() {
 
 #[tokio::test]
 async fn debug_patch() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/patch", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/patch"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -99,7 +104,8 @@ async fn debug_patch() {
 
 #[tokio::test]
 async fn debug_delete() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/delete", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/delete"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -121,7 +127,8 @@ async fn debug_delete() {
 
 #[tokio::test]
 async fn debug_from_data_file() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -143,7 +150,8 @@ async fn debug_from_data_file() {
 
 #[tokio::test]
 async fn debug_from_dir_sequential() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -166,7 +174,8 @@ async fn debug_from_dir_sequential() {
 
 #[tokio::test]
 async fn debug_from_dir_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -189,7 +198,8 @@ async fn debug_from_dir_random() {
 
 #[tokio::test]
 async fn debug_from_manifest_sequential() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -209,7 +219,8 @@ async fn debug_from_manifest_sequential() {
 
 #[tokio::test]
 async fn debug_from_manifest_random() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 5, 2)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/post"), 5, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -229,7 +240,8 @@ async fn debug_from_manifest_random() {
 
 #[tokio::test]
 async fn test_user_agent() {
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 1, 1)
+    let server = common::run_mock_http_server().await.unwrap();
+    let runner = LoadTestRunner::builder(server.url("/get"), 1, 1)
         .stats(Stats::All)
         .user_agent("custom-agent/1.0")
         .build()

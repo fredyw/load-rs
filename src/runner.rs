@@ -993,7 +993,13 @@ impl LoadTestRunner {
     }
 
     fn update_stats(result: &mut LoadTestResult, duration: Duration) {
-        let _ = result.durations.record(duration.as_micros() as u64);
+        let micros = u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+        if result.durations.record(micros).is_err() {
+            let max_trackable = result.durations.high();
+            if max_trackable > 0 {
+                let _ = result.durations.record(max_trackable);
+            }
+        }
         result.total_duration += duration;
         result.min = if result.durations.len() == 1 {
             duration
@@ -1294,6 +1300,19 @@ mod tests {
         assert_eq!(result.rps, 1.0);
         assert_eq!(result.success_rate, 50.0);
         assert_eq!(result.failure_rate, 50.0);
+    }
+
+    #[test]
+    fn update_stats_saturates_bounded_histogram() {
+        let mut result = LoadTestResult::new();
+        result.durations = hdrhistogram::Histogram::<u64>::new_with_bounds(1, 1_000, 3).unwrap();
+
+        LoadTestRunner::update_stats(&mut result, Duration::from_millis(50));
+
+        assert_eq!(result.durations.len(), 1);
+        assert_eq!(result.durations.max(), 1_000);
+        assert_eq!(result.min, Duration::from_millis(50));
+        assert_eq!(result.max, Duration::from_millis(50));
     }
 
     #[tokio::test]

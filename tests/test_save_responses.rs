@@ -8,12 +8,11 @@ mod common;
 
 #[tokio::test]
 async fn run_success_save_responses() {
+    let server = common::run_mock_http_server().await.unwrap();
     let output_file = std::env::temp_dir().join("load-rs-lib1.jsonl");
-    if output_file.exists() {
-        fs::remove_file(&output_file).await.unwrap();
-    }
+    let _ = fs::remove_file(&output_file).await;
 
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 3, 2)
+    let runner = LoadTestRunner::builder(server.url("/post"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -37,16 +36,16 @@ async fn run_success_save_responses() {
     let content = fs::read_to_string(&output_file).await.unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = fs::remove_file(&output_file).await;
 }
 
 #[tokio::test]
 async fn run_failure_save_responses() {
+    let server = common::run_mock_http_server().await.unwrap();
     let output_file = std::env::temp_dir().join("load-rs-lib2.jsonl");
-    if output_file.exists() {
-        fs::remove_file(&output_file).await.unwrap();
-    }
+    let _ = fs::remove_file(&output_file).await;
 
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 3, 2)
+    let runner = LoadTestRunner::builder(server.url("/get"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -70,16 +69,16 @@ async fn run_failure_save_responses() {
     let content = fs::read_to_string(&output_file).await.unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = fs::remove_file(&output_file).await;
 }
 
 #[tokio::test]
 async fn run_from_dir_success_save_responses() {
+    let server = common::run_mock_http_server().await.unwrap();
     let output_file = std::env::temp_dir().join("load-rs-lib3.jsonl");
-    if output_file.exists() {
-        fs::remove_file(&output_file).await.unwrap();
-    }
+    let _ = fs::remove_file(&output_file).await;
 
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 3, 2)
+    let runner = LoadTestRunner::builder(server.url("/post"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -104,16 +103,16 @@ async fn run_from_dir_success_save_responses() {
     let content = fs::read_to_string(&output_file).await.unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = fs::remove_file(&output_file).await;
 }
 
 #[tokio::test]
 async fn run_from_dir_failure_save_responses() {
+    let server = common::run_mock_http_server().await.unwrap();
     let output_file = std::env::temp_dir().join("load-rs-lib4.jsonl");
-    if output_file.exists() {
-        fs::remove_file(&output_file).await.unwrap();
-    }
+    let _ = fs::remove_file(&output_file).await;
 
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 3, 2)
+    let runner = LoadTestRunner::builder(server.url("/get"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -138,16 +137,16 @@ async fn run_from_dir_failure_save_responses() {
     let content = fs::read_to_string(&output_file).await.unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = fs::remove_file(&output_file).await;
 }
 
 #[tokio::test]
 async fn run_from_manifest_success_save_responses() {
+    let server = common::run_mock_http_server().await.unwrap();
     let output_file = std::env::temp_dir().join("load-rs-lib5.jsonl");
-    if output_file.exists() {
-        fs::remove_file(&output_file).await.unwrap();
-    }
+    let _ = fs::remove_file(&output_file).await;
 
-    let runner = LoadTestRunner::builder("https://mockhttp.org/post", 3, 2)
+    let runner = LoadTestRunner::builder(server.url("/post"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -169,16 +168,16 @@ async fn run_from_manifest_success_save_responses() {
     let content = fs::read_to_string(&output_file).await.unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = fs::remove_file(&output_file).await;
 }
 
 #[tokio::test]
 async fn run_from_manifest_failure_save_responses() {
+    let server = common::run_mock_http_server().await.unwrap();
     let output_file = std::env::temp_dir().join("load-rs-lib6.jsonl");
-    if output_file.exists() {
-        fs::remove_file(&output_file).await.unwrap();
-    }
+    let _ = fs::remove_file(&output_file).await;
 
-    let runner = LoadTestRunner::builder("https://mockhttp.org/get", 3, 2)
+    let runner = LoadTestRunner::builder(server.url("/get"), 3, 2)
         .stats(Stats::Success)
         .build()
         .await
@@ -200,4 +199,5 @@ async fn run_from_manifest_failure_save_responses() {
     let content = fs::read_to_string(&output_file).await.unwrap();
     let lines: Vec<_> = content.lines().collect();
     assert_eq!(lines.len(), 3);
+    let _ = fs::remove_file(&output_file).await;
 }
