@@ -10,7 +10,13 @@ use std::str::FromStr;
 
 /// load-rs: A simple load testing tool written in Rust.
 #[derive(Parser, Debug)]
-#[command(author, version, about, long_about = None)]
+#[command(
+    author,
+    version,
+    about,
+    long_about = None,
+    group(clap::ArgGroup::new("order_source").args(["data_dir", "manifest_file"]))
+)]
 struct Args {
     /// Target URL to send requests to.
     #[arg(required_unless_present = "generate_completion")]
@@ -77,7 +83,12 @@ struct Args {
     insecure: bool,
 
     /// Order to process files from --data-dir or --manifest-file.
-    #[arg(short = 'O', long, default_value = "sequential", requires = "data_dir")]
+    #[arg(
+        short = 'O',
+        long,
+        default_value = "sequential",
+        requires = "order_source"
+    )]
     order: Order,
 
     /// File to save responses to (JSON Lines format).
@@ -225,91 +236,56 @@ fn format_progress_message(args: &Args, result: &load_rs::LoadTestResult) -> Str
 }
 
 async fn run(runner: &LoadTestRunner, args: &Args) -> Result<()> {
-    let result = if args.quiet {
-        if let Some(data_dir) = &args.data_dir {
-            runner
-                .run_from_dir(
-                    args.method,
-                    Some(to_header_map(&args.header)?),
-                    data_dir,
-                    args.order,
-                    args.output.as_deref(),
-                    |_| {},
-                )
-                .await?
-        } else if let Some(manifest_file) = &args.manifest_file {
-            runner
-                .run_from_manifest(
-                    args.method,
-                    manifest_file,
-                    args.order,
-                    args.output.as_deref(),
-                    |_| {},
-                )
-                .await?
-        } else {
-            runner
-                .run(
-                    args.method,
-                    Some(to_header_map(&args.header)?),
-                    Some(to_body(args)),
-                    args.output.as_deref(),
-                    |_| {},
-                )
-                .await?
-        }
+    let pb = if args.quiet {
+        None
     } else {
-        let pb = create_progress_bar(runner.requests)?;
-        let result = if let Some(data_dir) = &args.data_dir {
-            runner
-                .run_from_dir(
-                    args.method,
-                    Some(to_header_map(&args.header)?),
-                    data_dir,
-                    args.order,
-                    args.output.as_deref(),
-                    |event| {
-                        if let load_rs::LoadTestEvent::ProgressUpdate(result) = event {
-                            pb.set_message(format_progress_message(args, result));
-                            pb.set_position(result.completed as u64);
-                        }
-                    },
-                )
-                .await?
-        } else if let Some(manifest_file) = &args.manifest_file {
-            runner
-                .run_from_manifest(
-                    args.method,
-                    manifest_file,
-                    args.order,
-                    args.output.as_deref(),
-                    |event| {
-                        if let load_rs::LoadTestEvent::ProgressUpdate(result) = event {
-                            pb.set_message(format_progress_message(args, result));
-                            pb.set_position(result.completed as u64);
-                        }
-                    },
-                )
-                .await?
-        } else {
-            runner
-                .run(
-                    args.method,
-                    Some(to_header_map(&args.header)?),
-                    Some(to_body(args)),
-                    args.output.as_deref(),
-                    |event| {
-                        if let load_rs::LoadTestEvent::ProgressUpdate(result) = event {
-                            pb.set_message(format_progress_message(args, result));
-                            pb.set_position(result.completed as u64);
-                        }
-                    },
-                )
-                .await?
-        };
-        pb.finish_and_clear();
-        result
+        Some(create_progress_bar(runner.requests)?)
     };
+    let on_event = |event: load_rs::LoadTestEvent| {
+        if let Some(pb) = &pb
+            && let load_rs::LoadTestEvent::ProgressUpdate(result) = event
+        {
+            pb.set_message(format_progress_message(args, result));
+            pb.set_position(result.completed as u64);
+        }
+    };
+
+    let result = if let Some(data_dir) = &args.data_dir {
+        runner
+            .run_from_dir(
+                args.method,
+                Some(to_header_map(&args.header)?),
+                data_dir,
+                args.order,
+                args.output.as_deref(),
+                on_event,
+            )
+            .await?
+    } else if let Some(manifest_file) = &args.manifest_file {
+        runner
+            .run_from_manifest(
+                args.method,
+                manifest_file,
+                args.order,
+                args.output.as_deref(),
+                on_event,
+            )
+            .await?
+    } else {
+        runner
+            .run(
+                args.method,
+                Some(to_header_map(&args.header)?),
+                Some(to_body(args)),
+                args.output.as_deref(),
+                on_event,
+            )
+            .await?
+    };
+
+    if let Some(pb) = pb {
+        pb.finish_and_clear();
+    }
 
     if args.json {
         println!("{}", serde_json::to_string_pretty(&result)?);
@@ -481,20 +457,40 @@ async fn main() -> Result<()> {
 }
 
 fn parse_duration(s: &str) -> Result<std::time::Duration> {
-    let s = s.trim().to_lowercase();
-    if s.ends_with('s') {
-        let n: u64 = s[..s.len() - 1].parse()?;
-        Ok(std::time::Duration::from_secs(n))
-    } else if s.ends_with('m') {
-        let n: u64 = s[..s.len() - 1].parse()?;
-        Ok(std::time::Duration::from_secs(n * 60))
-    } else if s.ends_with('h') {
-        let n: u64 = s[..s.len() - 1].parse()?;
-        Ok(std::time::Duration::from_secs(n * 3600))
+    let s = s.trim().to_ascii_lowercase();
+    let duration = if let Some(val) = s.strip_suffix("ms") {
+        let n: u64 = val
+            .parse()
+            .with_context(|| format!("Invalid duration '{s}'"))?;
+        std::time::Duration::from_millis(n)
+    } else if let Some(val) = s.strip_suffix('s') {
+        let n: u64 = val
+            .parse()
+            .with_context(|| format!("Invalid duration '{s}'"))?;
+        std::time::Duration::from_secs(n)
+    } else if let Some(val) = s.strip_suffix('m') {
+        let n: u64 = val
+            .parse()
+            .with_context(|| format!("Invalid duration '{s}'"))?;
+        let secs = n
+            .checked_mul(60)
+            .with_context(|| format!("Duration overflow '{s}'"))?;
+        std::time::Duration::from_secs(secs)
+    } else if let Some(val) = s.strip_suffix('h') {
+        let n: u64 = val
+            .parse()
+            .with_context(|| format!("Invalid duration '{s}'"))?;
+        let secs = n
+            .checked_mul(3600)
+            .with_context(|| format!("Duration overflow '{s}'"))?;
+        std::time::Duration::from_secs(secs)
     } else {
-        let n: u64 = s.parse()?;
-        Ok(std::time::Duration::from_secs(n))
-    }
+        let n: u64 = s
+            .parse()
+            .with_context(|| format!("Invalid duration '{s}'"))?;
+        std::time::Duration::from_secs(n)
+    };
+    Ok(duration)
 }
 
 #[cfg(test)]
@@ -520,5 +516,47 @@ mod tests {
         let d = std::time::Duration::from_millis(1500);
         assert_eq!(format_duration(d, Unit::Seconds), "1.50s");
         assert_eq!(format_duration(d, Unit::Milliseconds), "1500.00ms");
+    }
+
+    #[test]
+    fn test_parse_duration() {
+        assert_eq!(
+            parse_duration("250ms").unwrap(),
+            std::time::Duration::from_millis(250)
+        );
+        assert_eq!(
+            parse_duration("10s").unwrap(),
+            std::time::Duration::from_secs(10)
+        );
+        assert_eq!(
+            parse_duration("2m").unwrap(),
+            std::time::Duration::from_secs(120)
+        );
+        assert_eq!(
+            parse_duration("1h").unwrap(),
+            std::time::Duration::from_secs(3600)
+        );
+        assert_eq!(
+            parse_duration("15").unwrap(),
+            std::time::Duration::from_secs(15)
+        );
+        assert!(parse_duration("abc").is_err());
+        assert!(parse_duration("99999999999999999999m").is_err());
+    }
+
+    #[test]
+    fn test_order_allowed_with_manifest_file() {
+        let args = Args::try_parse_from([
+            "load-rs",
+            "-n",
+            "5",
+            "-m",
+            "tests/test_manifests/requests.jsonl",
+            "-O",
+            "random",
+            "http://localhost:8080",
+        ]);
+        assert!(args.is_ok());
+        assert_eq!(args.unwrap().order, Order::Random);
     }
 }

@@ -222,6 +222,9 @@ impl LoadTestRunner {
                 config.requests
             );
         }
+        if config.rps == Some(0) {
+            bail!("Requests per second (RPS) cannot be zero");
+        }
         let mut builder = Client::builder()
             .use_rustls_tls()
             .danger_accept_invalid_certs(config.insecure)
@@ -321,12 +324,15 @@ impl LoadTestRunner {
 
         let semaphore = if let Some(rps) = self.rps {
             let sem = Arc::new(tokio::sync::Semaphore::new(0));
-            let s = Arc::clone(&sem);
+            let s = Arc::downgrade(&sem);
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / rps as f64));
                 loop {
                     interval.tick().await;
-                    s.add_permits(1);
+                    match s.upgrade() {
+                        Some(sem) => sem.add_permits(1),
+                        None => break,
+                    }
                 }
             });
             Some(sem)
@@ -463,23 +469,13 @@ impl LoadTestRunner {
             bail!("No files found in directory '{}'", data_dir.display());
         }
         file_names.sort();
-        let mut bodies = Vec::new();
+        let base_headers = header.unwrap_or_default();
+        let mut reqs = Vec::with_capacity(file_names.len());
         for path in &file_names {
-            let body = tokio::fs::read(path).await?;
-            bodies.push((
-                Arc::new(Bytes::from(body)),
-                path.file_stem().map(|f| f.to_owned()),
-            ));
-        }
-        let mut reqs = Vec::new();
-        for (body, name) in bodies.iter() {
-            let req = self.build_request(
-                method,
-                &self.url,
-                header.clone().unwrap_or_default(),
-                (**body).clone(),
-            )?;
-            reqs.push((req, name.clone()));
+            let body = Bytes::from(tokio::fs::read(path).await?);
+            let name = path.file_stem().map(|f| f.to_owned());
+            let req = self.build_request(method, &self.url, base_headers.clone(), body)?;
+            reqs.push((req, name));
         }
         let reqs = Arc::new(reqs);
         self.run_with_generator(
@@ -495,6 +491,52 @@ impl LoadTestRunner {
             in_progress,
         )
         .await
+    }
+
+    fn build_manifest_request(
+        &self,
+        default_method: HttpMethod,
+        template: &RequestTemplate,
+    ) -> Result<reqwest::Request> {
+        let mut headers = HeaderMap::new();
+        for (name, value) in &template.headers {
+            headers.insert(HeaderName::from_str(name)?, HeaderValue::from_str(value)?);
+        }
+        let body = if let Some(body) = &template.body {
+            Bytes::from(body.clone())
+        } else if let Some(base64_body) = &template.binary_body {
+            Bytes::from(BASE64_STANDARD.decode(base64_body)?)
+        } else {
+            Bytes::new()
+        };
+        let req_method = template.method.unwrap_or(default_method);
+        let req_url = Self::join_url(&self.url, template.path.as_deref())?;
+        self.build_request(req_method, &req_url, headers, body)
+    }
+
+    async fn load_manifest_templates(
+        manifest_file: &Path,
+    ) -> Result<Vec<(usize, RequestTemplate)>> {
+        let file = File::open(manifest_file).await?;
+        let reader = BufReader::new(file);
+        let mut lines = reader.lines();
+        let mut templates = Vec::new();
+        let mut line_num = 0;
+        while let Some(line) = lines.next_line().await? {
+            line_num += 1;
+            if line.trim().is_empty() {
+                continue;
+            }
+            let template: RequestTemplate = serde_json::from_str(&line)?;
+            templates.push((line_num, template));
+        }
+        if templates.is_empty() {
+            bail!(
+                "No requests found in manifest file '{}'",
+                manifest_file.display()
+            );
+        }
+        Ok(templates)
     }
 
     /// Executes the load test using a request manifest file (JSON Lines format).
@@ -520,39 +562,15 @@ impl LoadTestRunner {
     where
         T: Fn(LoadTestEvent),
     {
-        let file = tokio::fs::File::open(manifest_file).await?;
-        let reader = tokio::io::BufReader::new(file);
-        let mut lines = tokio::io::AsyncBufReadExt::lines(reader);
-        let mut reqs = Vec::new();
-        let mut line_num = 0;
-        while let Some(line) = lines.next_line().await? {
-            line_num += 1;
-            let template: RequestTemplate = serde_json::from_str(&line)?;
-            let mut headers = HeaderMap::new();
-            for (name, value) in &template.headers {
-                headers.insert(HeaderName::from_str(name)?, HeaderValue::from_str(value)?);
-            }
-            let body = if let Some(body) = &template.body {
-                Bytes::from(body.clone())
-            } else if let Some(base64_body) = &template.binary_body {
-                Bytes::from(BASE64_STANDARD.decode(base64_body)?)
-            } else {
-                Bytes::new()
-            };
-            let req_method = template.method.unwrap_or(method);
-            let req_url = Self::join_url(&self.url, template.path.as_deref())?;
-            let req = self.build_request(req_method, &req_url, headers, body)?;
+        let templates = Self::load_manifest_templates(manifest_file).await?;
+        let mut reqs = Vec::with_capacity(templates.len());
+        for (line_num, template) in &templates {
+            let req = self.build_manifest_request(method, template)?;
             let id = template
                 .name
                 .clone()
-                .or_else(|| Some(format!("line-{}", line_num)));
-            reqs.push((req, id));
-        }
-        if reqs.is_empty() {
-            bail!(
-                "No requests found in manifest file '{}'",
-                manifest_file.display()
-            );
+                .unwrap_or_else(|| format!("line-{line_num}"));
+            reqs.push((req, Some(OsString::from(id))));
         }
         let reqs = Arc::new(reqs);
         self.run_with_generator(
@@ -562,7 +580,7 @@ impl LoadTestRunner {
                     Order::Random => rand::random_range(0..reqs.len()),
                 };
                 let (req, id) = &reqs[index];
-                Ok((req.try_clone().unwrap(), id.as_ref().map(OsString::from)))
+                Ok((req.try_clone().unwrap(), id.clone()))
             },
             output_file,
             in_progress,
@@ -649,39 +667,13 @@ impl LoadTestRunner {
         manifest_file: &Path,
         order: Order,
     ) -> Result<Response> {
-        let file = File::open(manifest_file).await?;
-        let reader = BufReader::new(file);
-        let mut lines = reader.lines();
-        let mut templates: Vec<RequestTemplate> = Vec::new();
-        while let Some(line) = lines.next_line().await? {
-            let template = serde_json::from_str(&line)?;
-            templates.push(template);
-        }
-        if templates.is_empty() {
-            bail!(
-                "No requests found in manifest file '{}'",
-                manifest_file.display()
-            );
-        }
+        let templates = Self::load_manifest_templates(manifest_file).await?;
         let index = match order {
             Order::Sequential => 0,
             Order::Random => rand::random_range(0..templates.len()),
         };
-        let template = &templates[index];
-        let mut headers = HeaderMap::new();
-        for (name, value) in &template.headers {
-            headers.insert(HeaderName::from_str(name)?, HeaderValue::from_str(value)?);
-        }
-        let body = if let Some(body) = &template.body {
-            Bytes::from(body.clone())
-        } else if let Some(base64_body) = &template.binary_body {
-            Bytes::from(BASE64_STANDARD.decode(base64_body)?)
-        } else {
-            Bytes::new()
-        };
-        let req_method = template.method.unwrap_or(method);
-        let req_url = Self::join_url(&self.url, template.path.as_deref())?;
-        let req = self.build_request(req_method, &req_url, headers, body)?;
+        let (_, template) = &templates[index];
+        let req = self.build_manifest_request(method, template)?;
         let res = self.client.execute(req).await?;
         Ok(res.error_for_status()?)
     }
@@ -717,7 +709,6 @@ impl LoadTestRunner {
     ) -> WorkerResult {
         let start = Instant::now();
         let res = self.client.execute(req).await;
-        let duration = start.elapsed();
 
         if !save_response {
             match res {
@@ -747,7 +738,7 @@ impl LoadTestRunner {
                 }
                 Err(e) => WorkerResult::StatsOnly {
                     success: false,
-                    duration,
+                    duration: start.elapsed(),
                     iteration,
                     status_code: None,
                     error: Some(e.to_string()),
@@ -767,13 +758,13 @@ impl LoadTestRunner {
                                 headers,
                                 body,
                             }),
-                            duration,
+                            duration: start.elapsed(),
                             iteration,
                             name,
                         },
                         Err(e) => WorkerResult::WithResponse {
                             res: Err(e.into()),
-                            duration,
+                            duration: start.elapsed(),
                             iteration,
                             name,
                         },
@@ -781,7 +772,7 @@ impl LoadTestRunner {
                 }
                 Err(e) => WorkerResult::WithResponse {
                     res: Err(e.into()),
-                    duration,
+                    duration: start.elapsed(),
                     iteration,
                     name,
                 },
@@ -846,7 +837,9 @@ impl LoadTestRunner {
     {
         let mut result = LoadTestResult::new();
         let mut output_writer = if let Some(output_file) = output_file {
-            if let Some(parent) = output_file.parent() {
+            if let Some(parent) = output_file.parent()
+                && !parent.as_os_str().is_empty()
+            {
                 fs::create_dir_all(parent).await?;
             }
             Some(BufWriter::new(File::create(output_file).await?))
@@ -969,18 +962,7 @@ impl LoadTestRunner {
                 in_progress(LoadTestEvent::RequestFinished(req_result));
 
                 if last_update.elapsed() >= update_interval {
-                    result.elapsed = test_time.elapsed();
-                    let elapsed_secs = result.elapsed.as_secs_f64();
-                    if elapsed_secs > 0.0 {
-                        result.rps = result.completed as f64 / elapsed_secs;
-                    }
-                    if result.completed > 0 {
-                        result.success_rate =
-                            (result.success as f64 / result.completed as f64) * 100.0;
-                        result.failure_rate =
-                            (result.failures as f64 / result.completed as f64) * 100.0;
-                    }
-                    result.update_percentiles();
+                    Self::update_snapshot(&mut result, test_time.elapsed());
                     in_progress(LoadTestEvent::ProgressUpdate(&result));
                     last_update = Instant::now();
                 }
@@ -991,7 +973,14 @@ impl LoadTestRunner {
             writer.flush().await?;
         }
 
-        result.elapsed = test_time.elapsed();
+        Self::update_snapshot(&mut result, test_time.elapsed());
+        in_progress(LoadTestEvent::ProgressUpdate(&result));
+
+        Ok(result)
+    }
+
+    fn update_snapshot(result: &mut LoadTestResult, elapsed: Duration) {
+        result.elapsed = elapsed;
         let elapsed_secs = result.elapsed.as_secs_f64();
         if elapsed_secs > 0.0 {
             result.rps = result.completed as f64 / elapsed_secs;
@@ -1001,15 +990,12 @@ impl LoadTestRunner {
             result.failure_rate = (result.failures as f64 / result.completed as f64) * 100.0;
         }
         result.update_percentiles();
-        in_progress(LoadTestEvent::ProgressUpdate(&result));
-
-        Ok(result)
     }
 
     fn update_stats(result: &mut LoadTestResult, duration: Duration) {
         let _ = result.durations.record(duration.as_micros() as u64);
         result.total_duration += duration;
-        result.min = if result.min == Duration::default() {
+        result.min = if result.durations.len() == 1 {
             duration
         } else {
             result.min.min(duration)
@@ -1257,6 +1243,57 @@ mod tests {
             err.to_string(),
             "Data file 'doesnotexist' does not exist or is not a file"
         );
+    }
+
+    #[tokio::test]
+    async fn new_rps_zero_fails() {
+        let result = LoadTestRunner::builder("http://localhost:8080", 10, 2)
+            .rps(0)
+            .build()
+            .await
+            .unwrap_err();
+
+        assert_eq!(
+            result.to_string(),
+            "Requests per second (RPS) cannot be zero"
+        );
+    }
+
+    #[tokio::test]
+    async fn load_manifest_templates_skips_blank_lines() {
+        let path = std::env::temp_dir().join("load-rs-blank-lines-manifest.jsonl");
+        let content = "\n{\"name\":\"first\",\"body\":\"a\"}\n   \n{\"body\":\"b\"}\n\n";
+        fs::write(&path, content).await.unwrap();
+
+        let templates = LoadTestRunner::load_manifest_templates(&path)
+            .await
+            .unwrap();
+        let _ = fs::remove_file(&path).await;
+
+        assert_eq!(templates.len(), 2);
+        assert_eq!(templates[0].0, 2);
+        assert_eq!(templates[0].1.name.as_deref(), Some("first"));
+        assert_eq!(templates[1].0, 4);
+        assert_eq!(templates[1].1.name, None);
+    }
+
+    #[test]
+    fn update_stats_and_snapshot_computes_metrics() {
+        let mut result = LoadTestResult::new();
+        result.completed = 2;
+        result.success = 1;
+        result.failures = 1;
+
+        LoadTestRunner::update_stats(&mut result, Duration::from_millis(10));
+        LoadTestRunner::update_stats(&mut result, Duration::from_millis(30));
+        LoadTestRunner::update_snapshot(&mut result, Duration::from_secs(2));
+
+        assert_eq!(result.min, Duration::from_millis(10));
+        assert_eq!(result.max, Duration::from_millis(30));
+        assert_eq!(result.avg, Duration::from_millis(20));
+        assert_eq!(result.rps, 1.0);
+        assert_eq!(result.success_rate, 50.0);
+        assert_eq!(result.failure_rate, 50.0);
     }
 
     #[tokio::test]

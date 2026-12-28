@@ -48,3 +48,37 @@ async fn test_run_with_rps_limit() {
     // 20 requests at 10 RPS should take at least 1.9 seconds (roughly)
     assert!(result.elapsed >= Duration::from_millis(1500));
 }
+
+#[tokio::test]
+async fn test_run_with_zero_rps_fails() {
+    let err = LoadTestRunner::builder("http://127.0.0.1:1", 10, 2)
+        .rps(0)
+        .build()
+        .await
+        .unwrap_err();
+
+    assert_eq!(err.to_string(), "Requests per second (RPS) cannot be zero");
+}
+
+#[tokio::test]
+async fn test_save_output_bare_filename() {
+    let server = common::run_perf_server().await.unwrap();
+    let url = format!("http://{}", server.addr);
+    let filename = std::path::Path::new("tmp_bare_output_test.jsonl");
+    let _ = std::fs::remove_file(filename);
+
+    let runner = LoadTestRunner::builder(&url, 2, 1)
+        .stats(Stats::All)
+        .build()
+        .await
+        .unwrap();
+
+    runner
+        .run(HttpMethod::Get, None, None, Some(filename), |_| {})
+        .await
+        .unwrap();
+
+    let content = std::fs::read_to_string(filename).unwrap();
+    std::fs::remove_file(filename).unwrap();
+    assert_eq!(content.lines().count(), 2);
+}
